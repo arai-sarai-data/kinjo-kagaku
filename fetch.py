@@ -30,19 +30,26 @@ def latest_zip():
     return u, fy(u)
 
 
-def rows(b):
-    text = oc.decode(b)
+def rows(item):
+    name, b = item
+    if name.lower().endswith((".xlsx", ".xls")):
+        import pandas as pd
+        df = pd.read_excel(io.BytesIO(b), header=None, dtype=str).fillna("")
+        return [list(r) for r in df.itertuples(index=False)]
+    text = oc.decode(b).replace("\r\n", "\n").replace("\r", "\n")
     return list(csv.reader(io.StringIO(text)))
 
 
 def run():
     url, fy = latest_zip()
     oc.log("PRTR", fy, url)
-    files = oc.unzip(oc.get(url, timeout=900))
+    files = oc.unzip(oc.get(url, timeout=900, cache="prtr_%d.zip" % fy))
+    oc.log("zip", [(k, len(v)) for k, v in files.items()][:20])
     def pick(word):
         for k, v in files.items():
             if word in k:
-                return v
+                oc.log("file", k, len(v))
+                return k, v
         raise oc.DataError("ZIP内に %s が見つかりません: %s" % (word, list(files)))
     honshi, besshi = rows(pick("本紙")), rows(pick("別紙"))
     oc.check(len(honshi) > 10000, "本紙の件数が少なすぎます(%d)" % len(honshi))
