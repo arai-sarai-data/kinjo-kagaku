@@ -46,17 +46,18 @@ def run():
     files = oc.unzip(oc.get(url, timeout=900, cache="prtr_%d.zip" % fy))
     oc.log("zip", [(k, len(v)) for k, v in files.items()][:20])
     def pick(word):
-        for k, v in files.items():
-            if word in k:
-                oc.log("file", k, len(v))
-                return k, v
+        hit = [(k, v) for k, v in files.items() if word in k and "TITLE" not in k.upper()]
+        if hit:
+            k, v = max(hit, key=lambda kv: len(kv[1]))  # 項目説明（TITLE）ではなく本体を選ぶ
+            oc.log("file", k, len(v))
+            return k, v
         raise oc.DataError("ZIP内に %s が見つかりません: %s" % (word, list(files)))
     honshi, besshi = rows(pick("本紙")), rows(pick("別紙"))
     oc.check(len(honshi) > 10000, "本紙の件数が少なすぎます(%d)" % len(honshi))
 
     fac = {}
     for r in honshi:
-        if not r or not r[0].strip() or not r[0].strip()[0].isdigit():
+        if not r or not re.match(r"^[A-Z]?\d", r[0].strip()):
             continue  # 見出し行など
         if len(r) >= 23:      # 2023年度以降（法人番号あり）
             name, corp, fname, zipc, pref, city, town, emp, ind = r[10], r[11], r[13], r[15], r[16], r[17], r[18], r[19], r[20]
@@ -74,7 +75,7 @@ def run():
     chem_total = defaultdict(lambda: [0.0, 0.0, 0.0, 0])  # 大気, 水, 土壌, 事業所数
     nrec = unknown = 0
     for r in besshi:
-        if len(r) < 10 or not r[0].strip()[:1].isdigit():
+        if len(r) < 10 or not re.match(r"^[A-Z]?\d", r[0].strip()):
             continue
         oc.check(len(r) >= 16, "別紙の項目数が想定外です(%d)" % len(r))
         f = fac.get(r[0].strip())
@@ -161,7 +162,7 @@ def run():
 
     meta = {"data_period": yr,
             "stats": [{"label": "届出事業所", "value": len(fac), "unit": "か所"},
-                      {"label": "大気への排出量の合計", "value": sum(x["air"] for x in facrows) / 1000, "unit": "トン"},
+                      {"label": "大気への排出量の合計", "value": round(sum(x["air"] for x in facrows) / 1000, 1), "unit": "トン"},
                       {"label": "届出された物質", "value": len(chem_total), "unit": "種類"}],
             "sources": [{"name": "PRTR 個別事業所のデータ（%s）" % yr, "org": "環境省・経済産業省", "url": PAGE,
                          "license": "政府標準利用規約に準拠（出典を記載して加工・公開）", "retrieved": oc.today()}]}
